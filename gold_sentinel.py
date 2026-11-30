@@ -6,12 +6,12 @@ import urllib.parse
 from datetime import datetime, timezone, timedelta
 
 # ==================== CONFIGURATION ====================
-TWELVE_DATA_API_KEY = os.environ.get("TWELVE_DATA_API_KEY", "")
-TELEGRAM_BOT_TOKEN  = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_CHAT_ID    = os.environ.get("TELEGRAM_CHAT_ID", "")
+TWELVE_DATA_API_KEY = os.environ.get("TWELVE_DATA_API_KEY", "").strip()
+TELEGRAM_BOT_TOKEN  = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID    = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
 SYMBOL          = "XAU/USD"
-BREAKOUT_BUFFER = 0.25  # ব্রেকআউট বাফার ($)
+BREAKOUT_BUFFER = 0.25
 
 # ==================== HTTP HELPERS ====================
 def http_get_json(url: str):
@@ -24,14 +24,25 @@ def send_telegram(message: str):
         print("Telegram credentials missing!")
         return
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
-    data = urllib.parse.urlencode({
+    payload = {
         "chat_id": TELEGRAM_CHAT_ID,
         "text": message,
         "parse_mode": "HTML"
-    }).encode("utf-8")
+    }
+    data = urllib.parse.urlencode(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST")
-    with urllib.request.urlopen(req, timeout=15) as resp:
-        print("Telegram response:", resp.status)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            print("Telegram response:", resp.status)
+    except urllib.error.HTTPError as e:
+        err_msg = e.read().decode("utf-8")
+        print(f"Telegram HTTP Error {e.code}: {err_msg}")
+        # HTML ট্যাগে কোনো ভুল হলে সরাসরি প্লেইন টেক্সট হিসেবে পাঠানো
+        payload.pop("parse_mode", None)
+        data_plain = urllib.parse.urlencode(payload).encode("utf-8")
+        req_plain = urllib.request.Request(url, data=data_plain, method="POST")
+        with urllib.request.urlopen(req_plain, timeout=15) as resp_plain:
+            print("Sent without HTML parse_mode:", resp_plain.status)
 
 # ==================== DATA FETCHING ====================
 def fetch_candles(interval: str, outputsize: int = 100):
@@ -143,9 +154,9 @@ def analyze_timeframe(highs, lows, closes, flat_threshold=1.5, bb_sideways=6.0):
     if abs(ema20 - ema50) < flat_threshold:
         ema_txt = "ফ্ল্যাট / জড়ানো"
     elif ema20 > ema50:
-        ema_txt = "বুলিশ (20 > 50)"
+        ema_txt = "বুলিশ (20 ওপরে)"
     else:
-        ema_txt = "বিয়ারিশ (20 < 50)"
+        ema_txt = "বিয়ারিশ (20 নিচে)"
 
     return {
         "price": price,
